@@ -54,11 +54,12 @@ const field = 'mt-1 w-full rounded-lg border border-border bg-transparent px-3 p
               <option value="60 minutes">60 minutes</option>
             </select>
           </label>
-          <fieldset class="space-y-3">
-            <legend>Times that suit you <span class="text-muted text-sm" id="tz"></span></legend>
-            <input name="t1" type="datetime-local" required step="1800" class={field} aria-label="First choice" />
-            <input name="t2" type="datetime-local" step="1800" class={field} aria-label="Second choice" />
-            <input name="t3" type="datetime-local" step="1800" class={field} aria-label="Third choice" />
+          <fieldset class="space-y-4">
+            <legend>Pick up to 3 times <span class="text-muted text-sm" id="tz"></span></legend>
+            <div id="days" class="flex gap-2 overflow-x-auto pb-2" role="listbox" aria-label="Day"></div>
+            <div id="slots" class="grid grid-cols-3 sm:grid-cols-4 gap-2" aria-label="Time"></div>
+            <ul id="chosen" class="flex flex-wrap gap-2"></ul>
+            <p id="need" class="text-sm text-red-400 hidden">Pick at least one time.</p>
           </fieldset>
           <label class="block">Anything else
             <textarea name="notes" rows="4" class={field}></textarea>
@@ -80,13 +81,84 @@ const field = 'mt-1 w-full rounded-lg border border-border bg-transparent px-3 p
       const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       document.getElementById('tz')!.textContent = `(your time zone: ${zone})`;
 
-      // Earliest choice: tomorrow, so a request has time to be answered.
-      const tomorrow = new Date(Date.now() + 86_400_000);
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const min = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T00:00`;
-      form.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]').forEach((i) => (i.min = min));
+      // Offered times: weekdays, 10:00 to 19:00 Seoul time (UTC+9, no daylight
+      // saving), from tomorrow for two weeks, shown in the visitor's own time.
+      const OPEN_H = 10, CLOSE_H = 19, DAYS_AHEAD = 14, MAX = 3;
+      const lengthSel = form.querySelector<HTMLSelectElement>('select[name="length"]')!;
+      const daysEl = document.getElementById('days')!;
+      const slotsEl = document.getElementById('slots')!;
+      const chosenEl = document.getElementById('chosen')!;
+      const chosen: number[] = []; // UTC ms of each picked start
+      const chip = 'shrink-0 rounded-lg border px-3 py-2 text-sm transition-colors';
+      const off = 'border-border text-fg hover:border-accent';
+      const on = 'border-accent bg-accent text-bg';
 
-      const both = (value: string) => {
+      const seoulParts = (ms: number) => {
+        const s = new Date(ms + 9 * 3_600_000); // Seoul wall clock read in UTC
+        return { y: s.getUTCFullYear(), m: s.getUTCMonth(), d: s.getUTCDate(), w: s.getUTCDay() };
+      };
+      const days: { y: number; m: number; d: number }[] = [];
+      for (let i = 1; days.length < 10 && i <= DAYS_AHEAD; i++) {
+        const p = seoulParts(Date.now() + i * 86_400_000);
+        if (p.w !== 0 && p.w !== 6) days.push(p);
+      }
+      let day = 0;
+
+      const slotStarts = () => {
+        const { y, m, d } = days[day];
+        const step = lengthSel.value.startsWith('60') ? 60 : 30;
+        const out: number[] = [];
+        for (let min = OPEN_H * 60; min + step <= CLOSE_H * 60; min += 30) out.push(Date.UTC(y, m, d, 0, min) - 9 * 3_600_000);
+        return out;
+      };
+      const local = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString(undefined, { ...o, timeZone: zone });
+
+      const render = () => {
+        daysEl.innerHTML = '';
+        days.forEach((p, i) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `${chip} ${i === day ? on : off} text-center leading-tight`;
+          const noon = Date.UTC(p.y, p.m, p.d, 3); // noon in Seoul
+          b.innerHTML = `<div class="text-xs opacity-80">${local(noon, { weekday: 'short' })}</div><div class="font-semibold">${local(noon, { month: 'short', day: 'numeric' })}</div>`;
+          b.onclick = () => { day = i; render(); };
+          daysEl.append(b);
+        });
+        slotsEl.innerHTML = '';
+        for (const ms of slotStarts()) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          const picked = chosen.includes(ms);
+          b.className = `${chip} ${picked ? on : off}`;
+          b.textContent = local(ms, { hour: 'numeric', minute: '2-digit' });
+          b.disabled = !picked && chosen.length >= MAX;
+          if (b.disabled) b.classList.add('opacity-40');
+          b.onclick = () => {
+            if (picked) chosen.splice(chosen.indexOf(ms), 1); else chosen.push(ms);
+            chosen.sort((a, z) => a - z);
+            render();
+          };
+          slotsEl.append(b);
+        }
+        chosenEl.innerHTML = '';
+        for (const ms of chosen) {
+          const li = document.createElement('li');
+          li.className = 'flex items-center gap-2 rounded-full border border-accent px-3 py-1 text-sm text-accent';
+          li.textContent = local(ms, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+          const x = document.createElement('button');
+          x.type = 'button';
+          x.textContent = '×';
+          x.setAttribute('aria-label', 'Remove');
+          x.onclick = () => { chosen.splice(chosen.indexOf(ms), 1); render(); };
+          li.append(x);
+          chosenEl.append(li);
+        }
+        if (chosen.length) document.getElementById('need')!.classList.add('hidden');
+      };
+      lengthSel.addEventListener('change', () => { chosen.length = 0; render(); });
+      render();
+
+      const both = (value: number) => {
         const when = new Date(value);
         const opts: Intl.DateTimeFormatOptions = { dateStyle: 'full', timeStyle: 'short' };
         const theirs = when.toLocaleString('en-GB', { ...opts, timeZone: zone });
@@ -96,9 +168,13 @@ const field = 'mt-1 w-full rounded-lg border border-border bg-transparent px-3 p
 
       form.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (chosen.length === 0) {
+          document.getElementById('need')!.classList.remove('hidden');
+          return;
+        }
         const d = new FormData(form);
         const get = (k: string) => String(d.get(k) ?? '').trim();
-        const times = ['t1', 't2', 't3'].map(get).filter(Boolean).map((t, i) => `${i + 1}. ${both(t)}`);
+        const times = chosen.map((t, i) => `${i + 1}. ${both(t)}`);
         const body = [
           `Name: ${get('name')}`,
           `Email: ${get('email')}`,
