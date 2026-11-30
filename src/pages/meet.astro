@@ -1,0 +1,119 @@
+---
+import '../styles/global.css';
+import BackgroundStars from '../components/BackgroundStars.astro';
+import NavBar from '../components/NavBar.astro';
+import Footer from '../components/Footer.astro';
+
+// Requests go by email: the page is static (GitHub Pages), so the visitor's own
+// mail app sends the request and Alex replies to confirm a time. The form's
+// address is split in two so Cloudflare's email obfuscation leaves it whole.
+const to = 'alex@haas-lab.com';
+const field = 'mt-1 w-full rounded-lg border border-border bg-transparent px-3 py-2 text-fg focus:border-accent focus:outline-none';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Book a meeting — alexyodude.com</title>
+    <meta name="description" content="Book a meeting with Alex Jihoon Park." />
+    <!-- Dark only — see index.astro. -->
+    <script is:inline>
+      document.documentElement.setAttribute('data-theme', 'dark');
+    </script>
+  </head>
+  <body>
+    <BackgroundStars />
+    <NavBar />
+    <main>
+      <section class="px-6 py-16 max-w-2xl mx-auto">
+        <a href="/" class="text-sm text-muted underline decoration-muted underline-offset-4 hover:text-accent hover:decoration-accent">← Home</a>
+        <h1 class="mt-6 text-4xl md:text-5xl font-bold tracking-tight">Book a meeting</h1>
+        <p class="mt-3 text-muted">
+          Pick up to three times that suit you. Your mail app opens with the request; I reply to confirm one and send a
+          video link.
+        </p>
+
+        <form id="meet" class="mt-10 space-y-6" data-user="alex" data-domain="haas-lab.com">
+          <div class="grid gap-6 md:grid-cols-2">
+            <label class="block">Your name
+              <input name="name" required autocomplete="name" class={field} />
+            </label>
+            <label class="block">Your email
+              <input name="email" type="email" required autocomplete="email" class={field} />
+            </label>
+          </div>
+          <label class="block">What about?
+            <input name="topic" required placeholder="e.g. haas-lab, hardware, a project" class={field} />
+          </label>
+          <label class="block">Length
+            <select name="length" class={field}>
+              <option value="30 minutes">30 minutes</option>
+              <option value="60 minutes">60 minutes</option>
+            </select>
+          </label>
+          <fieldset class="space-y-3">
+            <legend>Times that suit you <span class="text-muted text-sm" id="tz"></span></legend>
+            <input name="t1" type="datetime-local" required step="1800" class={field} aria-label="First choice" />
+            <input name="t2" type="datetime-local" step="1800" class={field} aria-label="Second choice" />
+            <input name="t3" type="datetime-local" step="1800" class={field} aria-label="Third choice" />
+          </fieldset>
+          <label class="block">Anything else
+            <textarea name="notes" rows="4" class={field}></textarea>
+          </label>
+          <button type="submit" class="rounded-full border border-accent px-6 py-3 text-accent hover:bg-accent hover:text-bg transition-colors">
+            Send request
+          </button>
+          <p id="sent" class="text-muted hidden">
+            Your mail app should have opened with the request. If it didn't, email
+            <a class="underline hover:text-accent" href={`mailto:${to}`}>{to}</a>.
+          </p>
+        </form>
+      </section>
+    </main>
+    <Footer />
+
+    <script>
+      const form = document.getElementById('meet') as HTMLFormElement;
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      document.getElementById('tz')!.textContent = `(your time zone: ${zone})`;
+
+      // Earliest choice: tomorrow, so a request has time to be answered.
+      const tomorrow = new Date(Date.now() + 86_400_000);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const min = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T00:00`;
+      form.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]').forEach((i) => (i.min = min));
+
+      const both = (value: string) => {
+        const when = new Date(value);
+        const opts: Intl.DateTimeFormatOptions = { dateStyle: 'full', timeStyle: 'short' };
+        const theirs = when.toLocaleString('en-GB', { ...opts, timeZone: zone });
+        const seoul = when.toLocaleString('en-GB', { ...opts, timeZone: 'Asia/Seoul' });
+        return `${theirs} (${zone}) = ${seoul} (Seoul)`;
+      };
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = new FormData(form);
+        const get = (k: string) => String(d.get(k) ?? '').trim();
+        const times = ['t1', 't2', 't3'].map(get).filter(Boolean).map((t, i) => `${i + 1}. ${both(t)}`);
+        const body = [
+          `Name: ${get('name')}`,
+          `Email: ${get('email')}`,
+          `Topic: ${get('topic')}`,
+          `Length: ${get('length')}`,
+          '',
+          'Times that suit me:',
+          ...times,
+          '',
+          get('notes'),
+        ].join('\n');
+        const subject = `Meeting request: ${get('topic')} (${get('name')})`;
+        window.location.href = `mailto:${form.dataset.user}@${form.dataset.domain}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        document.getElementById('sent')!.classList.remove('hidden');
+      });
+    </script>
+  </body>
+</html>
