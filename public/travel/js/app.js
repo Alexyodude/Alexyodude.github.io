@@ -4,6 +4,7 @@ import { analyseMedia } from './media.js';
 import * as api from './services.js';
 import { bestInsertIndex, optimizeOrder, distMatrix, fmtDistance, fmtDuration, googleMapsUrl, toGpx } from './plan.js';
 import { wikiFor } from './wiki.js';
+import { dayProgram, openDay } from './dayview.js';
 
 const $ = s => document.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -1142,8 +1143,11 @@ function renderSchedule() {
   const cols = [];
   for (let d = 1; d <= days; d++) {
     const { base, sleep } = dayInfo(d);
+    const program = dayProgram(state.route, d);
+    const label = `Day ${d}${base ? ` · ${base.name}` : ''}`;
     cols.push(h('div', { class: 'sd-head', style: `grid-column:${d + 1}` },
-      h('b', {}, `Day ${d}`), base && ` · ${base.name}`, sleep && ` · ${sleep}`));
+      h('b', {}, `Day ${d}`), base && ` · ${base.name}`, sleep && ` · ${sleep}`,
+      program && h('button', { type: 'button', class: 'sd-open', onclick: () => openDay(label, program) }, 'Open day ›')));
     cols.push(h('div', { class: 'sd-col', style: `grid-column:${d + 1}` },
       blocks.filter(b => +b.day === d).map(b => {
         const top = schedY(b.start), height = Math.max(schedY(b.end) - top, 14);
