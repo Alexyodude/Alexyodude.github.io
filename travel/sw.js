@@ -1,5 +1,5 @@
 // App shell cache + Android share-target receiver.
-const VERSION = 'wayfinder-v11';
+const VERSION = 'wayfinder-v12';
 const SHELL = [
   './',
   'index.html',
@@ -11,6 +11,7 @@ const SHELL = [
   'js/plan.js',
   'js/services.js',
   'js/wiki.js',
+  'js/dayview.js',   // the 3 MB OpenUI bundle it loads is cached on first use, by the fetch handler below
   'vendor/leaflet/leaflet.js',
   'vendor/leaflet/leaflet.css',
   'manifest.webmanifest',
